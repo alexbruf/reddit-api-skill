@@ -1,8 +1,8 @@
 # reddit-api-skill
 
-A Claude Code skill for the [reddit-api](https://reddit.viewengine.ai) service — listings, threads, comments, search for Reddit behind one Bearer token.
+A Claude Code skill for [ViewEngine Reddit AI](https://reddit.viewengine.ai) — listings, threads, comments, and search across Reddit with one API key.
 
-The skill bundles a Node-runnable CLI in `scripts/reddit-cli.mjs`. Once installed, Claude Code automatically uses it whenever you ask about Reddit.
+The skill bundles a Node-runnable CLI in `scripts/reddit-cli.mjs`. Once installed, Claude Code uses it automatically whenever you ask about Reddit.
 
 ## Install
 
@@ -18,7 +18,7 @@ Other agent targets (Cursor, OpenCode, etc.) work too — pass `-a <agent>` or l
 
 After install, Claude will ask you to authenticate. You've got two options:
 
-### Option 1 — Clerk OAuth (recommended)
+### Option 1 — OAuth login (recommended)
 
 ```bash
 node ~/.claude/skills/reddit-api/scripts/reddit-cli.mjs login
@@ -28,7 +28,7 @@ Opens a browser, PKCE flow, stores tokens locally. Auto-refreshes.
 
 ### Option 2 — Paste an API key
 
-Sign up at [reddit.viewengine.ai](https://reddit.viewengine.ai), create an API key, then:
+Sign up at [reddit.viewengine.ai](https://reddit.viewengine.ai), create an API key in the dashboard, then:
 
 ```bash
 node ~/.claude/skills/reddit-api/scripts/reddit-cli.mjs config set-token ak_...
@@ -54,9 +54,11 @@ Claude picks the right operation (hot/top/search/post/about_sub/etc.), runs it v
 
 See [reddit.viewengine.ai/pricing](https://reddit.viewengine.ai/pricing).
 
-## Source of the bundled CLI
+## Updates
 
-The Node CLI is built from [alexbruf/reddit-api's](https://github.com/alexbruf/reddit-api) `cli/` folder via `bun build cli/cli.ts --target=node --outfile=scripts/reddit-cli.mjs`. Each release of this repo ships a fresh bundle synced with the service's REST API.
+```bash
+npx skills update
+```
 
 ## License
 

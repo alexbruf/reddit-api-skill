@@ -1,5 +1,4 @@
-#!/usr/bin/env bun
-// @bun
+#!/usr/bin/env node
 import { createRequire } from "node:module";
 var __create = Object.create;
 var __getProtoOf = Object.getPrototypeOf;
@@ -1869,29 +1868,6 @@ var require_commander = __commonJS((exports) => {
   exports.InvalidOptionArgumentError = InvalidArgumentError;
 });
 
-// cli/config.ts
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { join, dirname } from "node:path";
-function readConfig() {
-  try {
-    if (!existsSync(CONFIG_PATH))
-      return {};
-    return JSON.parse(readFileSync(CONFIG_PATH, "utf8"));
-  } catch {
-    return {};
-  }
-}
-function writeConfig(next) {
-  mkdirSync(dirname(CONFIG_PATH), { recursive: true });
-  writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2), { mode: 384 });
-}
-var CONFIG_DIR, CONFIG_PATH;
-var init_config = __esm(() => {
-  CONFIG_DIR = join(homedir(), ".config", "reddit-cli");
-  CONFIG_PATH = join(CONFIG_DIR, "config.json");
-});
-
 // cli/oauth.ts
 var exports_oauth = {};
 __export(exports_oauth, {
@@ -2058,170 +2034,68 @@ var init_oauth = __esm(() => {
   };
 });
 
-// cli/oauth.ts
-var exports_oauth2 = {};
-__export(exports_oauth2, {
-  refresh: () => refresh2,
-  logout: () => logout2,
-  login: () => login2
-});
-import { createHash as createHash2, randomBytes as randomBytes2 } from "node:crypto";
-import { createServer as createServer2 } from "node:http";
-function defaultsForHost2(host) {
-  if (host && /reddit\.viewengine\.ai/i.test(host))
-    return PROD_CLERK2;
-  return STAGING_CLERK2;
-}
-function pkce2() {
-  const verifier = b64url2(randomBytes2(32));
-  const challenge = b64url2(createHash2("sha256").update(verifier).digest());
-  return { verifier, challenge };
-}
-function openBrowser2(url) {
-  const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
-  import("node:child_process").then(({ spawn }) => {
-    spawn(cmd, [url], { stdio: "ignore", detached: true }).unref();
-  }).catch(() => {});
-}
-async function login2(opts = {}) {
-  const hostDefaults = defaultsForHost2(readConfig().host);
-  const envIssuer = process.env.REDDIT_CLI_OAUTH_ISSUER;
-  const envClientId = process.env.REDDIT_CLI_OAUTH_CLIENT_ID;
-  const issuer = (opts.issuer ?? envIssuer ?? hostDefaults.issuer).replace(/\/$/, "");
-  const clientId = opts.clientId ?? envClientId ?? hostDefaults.clientId;
-  const scopes = opts.scopes ?? DEFAULT_SCOPES2;
-  if (!clientId) {
-    throw new Error(`No OAuth client_id configured. Set REDDIT_CLI_OAUTH_CLIENT_ID or pass --client-id.
-Register a public OAuth app in Clerk dashboard at:
-  ${issuer.replace("//clerk.", "//dashboard.clerk.com/last-active?path=")}/oauth-applications`);
+// cli/config.ts
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, dirname } from "node:path";
+function readConfig() {
+  try {
+    if (!existsSync(CONFIG_PATH))
+      return {};
+    return JSON.parse(readFileSync(CONFIG_PATH, "utf8"));
+  } catch {
+    return {};
   }
-  const port = opts.port ?? 53682;
-  const redirectUri = `http://127.0.0.1:${port}/callback`;
-  const state = b64url2(randomBytes2(16));
-  const { verifier, challenge } = pkce2();
-  const authUrl = new URL(`${issuer}/oauth/authorize`);
-  authUrl.searchParams.set("response_type", "code");
-  authUrl.searchParams.set("client_id", clientId);
-  authUrl.searchParams.set("redirect_uri", redirectUri);
-  authUrl.searchParams.set("scope", scopes);
-  authUrl.searchParams.set("state", state);
-  authUrl.searchParams.set("code_challenge", challenge);
-  authUrl.searchParams.set("code_challenge_method", "S256");
-  console.log(`Opening browser to log in...`);
-  console.log(`If it doesn't open, visit: ${authUrl.toString()}`);
-  openBrowser2(authUrl.toString());
-  const code = await waitForCode2(port, state);
-  const tokens = await exchangeCode2({ issuer, clientId, code, verifier, redirectUri });
-  const oauth = {
-    issuer,
-    clientId,
-    accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token,
-    expiresAt: Date.now() + tokens.expires_in * 1000,
-    scope: tokens.scope ?? scopes
-  };
-  const cfg = { ...readConfig(), oauth };
-  writeConfig(cfg);
-  return oauth;
 }
-function waitForCode2(port, expectedState) {
-  return new Promise((resolve, reject) => {
-    const server = createServer2((req, res) => {
-      const url = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
-      if (url.pathname !== "/callback") {
-        res.writeHead(404).end("not found");
-        return;
-      }
-      const code = url.searchParams.get("code");
-      const state = url.searchParams.get("state");
-      const err = url.searchParams.get("error");
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      if (err) {
-        res.end(`<h1>Login failed</h1><p>${err}</p>`);
-        server.close();
-        reject(new Error(`OAuth error: ${err}`));
-        return;
-      }
-      if (!code || state !== expectedState) {
-        res.end("<h1>Invalid callback</h1>");
-        server.close();
-        reject(new Error("Missing code or state mismatch"));
-        return;
-      }
-      res.end("<h1>Logged in</h1><p>You can close this tab and return to the terminal.</p>");
-      server.close();
-      resolve(code);
-    });
-    server.once("error", reject);
-    server.listen(port, "127.0.0.1");
-    setTimeout(() => {
-      server.close();
-      reject(new Error("Login timed out"));
-    }, 180000);
-  });
+function writeConfig(next) {
+  mkdirSync(dirname(CONFIG_PATH), { recursive: true });
+  writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2), { mode: 384 });
 }
-async function exchangeCode2(args) {
-  const body = new URLSearchParams({
-    grant_type: "authorization_code",
-    code: args.code,
-    redirect_uri: args.redirectUri,
-    client_id: args.clientId,
-    code_verifier: args.verifier
-  });
-  const res = await fetch(`${args.issuer}/oauth/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body.toString()
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Token exchange failed: ${res.status} ${text.slice(0, 300)}`);
-  }
-  return await res.json();
-}
-async function refresh2(state) {
-  const body = new URLSearchParams({
-    grant_type: "refresh_token",
-    refresh_token: state.refreshToken,
-    client_id: state.clientId
-  });
-  const res = await fetch(`${state.issuer}/oauth/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body.toString()
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Refresh failed: ${res.status} ${text.slice(0, 300)}`);
-  }
-  const tok = await res.json();
-  const next = {
-    ...state,
-    accessToken: tok.access_token,
-    refreshToken: tok.refresh_token ?? state.refreshToken,
-    expiresAt: Date.now() + tok.expires_in * 1000,
-    scope: tok.scope ?? state.scope
-  };
-  const cfg = readConfig();
-  writeConfig({ ...cfg, oauth: next });
+function updateConfig(partial) {
+  const next = { ...readConfig(), ...partial };
+  writeConfig(next);
   return next;
 }
-function logout2() {
+function resolveClient() {
   const cfg = readConfig();
-  delete cfg.oauth;
-  writeConfig(cfg);
+  const host = process.env.REDDIT_API_HOST ?? cfg.host;
+  if (!host) {
+    console.error(`reddit-cli is not configured. Set a host:
+` + `  reddit config set-host https://reddit-staging.vieweng.in
+` + `
+Config file: ${CONFIG_PATH}`);
+    process.exit(2);
+  }
+  const envKey = process.env.REDDIT_API_KEY;
+  if (envKey)
+    return { host, token: envKey, kind: "api_key" };
+  if (cfg.oauth?.accessToken) {
+    return {
+      host,
+      token: cfg.oauth.accessToken,
+      kind: "oauth",
+      onRefresh: async () => {
+        const { refresh: refresh2 } = await Promise.resolve().then(() => (init_oauth(), exports_oauth));
+        const cur = readConfig().oauth;
+        if (!cur)
+          return null;
+        const next = await refresh2(cur);
+        return next.accessToken;
+      }
+    };
+  }
+  if (cfg.token)
+    return { host, token: cfg.token, kind: "api_key" };
+  console.error(`reddit-cli has no credentials. Either:
+  reddit login             # Clerk OAuth (browser)
+  reddit config set-token <api-key>
+or export REDDIT_API_KEY.`);
+  process.exit(2);
 }
-var STAGING_CLERK2, PROD_CLERK2, DEFAULT_SCOPES2 = "openid profile email", b64url2 = (buf) => buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-var init_oauth2 = __esm(() => {
-  init_config();
-  STAGING_CLERK2 = {
-    issuer: "https://causal-seal-84.clerk.accounts.dev",
-    clientId: "FHFbsCNPcQoc9cJ6"
-  };
-  PROD_CLERK2 = {
-    issuer: "https://clerk.reddit.viewengine.ai",
-    clientId: "Sxm9babDwnJT4LkL"
-  };
+var CONFIG_DIR, CONFIG_PATH;
+var init_config = __esm(() => {
+  CONFIG_DIR = join(homedir(), ".config", "reddit-cli");
+  CONFIG_PATH = join(CONFIG_DIR, "config.json");
 });
 
 // node_modules/commander/esm.mjs
@@ -2422,68 +2296,8 @@ function emitComments(children, fmt, out = process.stdout, depth = 0) {
   }
 }
 
-// cli/config.ts
-import { readFileSync as readFileSync2, writeFileSync as writeFileSync2, mkdirSync as mkdirSync2, existsSync as existsSync2 } from "node:fs";
-import { homedir as homedir2 } from "node:os";
-import { join as join2, dirname as dirname2 } from "node:path";
-var CONFIG_DIR2 = join2(homedir2(), ".config", "reddit-cli");
-var CONFIG_PATH2 = join2(CONFIG_DIR2, "config.json");
-function readConfig2() {
-  try {
-    if (!existsSync2(CONFIG_PATH2))
-      return {};
-    return JSON.parse(readFileSync2(CONFIG_PATH2, "utf8"));
-  } catch {
-    return {};
-  }
-}
-function writeConfig2(next) {
-  mkdirSync2(dirname2(CONFIG_PATH2), { recursive: true });
-  writeFileSync2(CONFIG_PATH2, JSON.stringify(next, null, 2), { mode: 384 });
-}
-function updateConfig(partial) {
-  const next = { ...readConfig2(), ...partial };
-  writeConfig2(next);
-  return next;
-}
-function resolveClient() {
-  const cfg = readConfig2();
-  const host = process.env.REDDIT_API_HOST ?? cfg.host;
-  if (!host) {
-    console.error(`reddit-cli is not configured. Set a host:
-` + `  reddit config set-host https://reddit-staging.vieweng.in
-` + `
-Config file: ${CONFIG_PATH2}`);
-    process.exit(2);
-  }
-  const envKey = process.env.REDDIT_API_KEY;
-  if (envKey)
-    return { host, token: envKey, kind: "api_key" };
-  if (cfg.oauth?.accessToken) {
-    return {
-      host,
-      token: cfg.oauth.accessToken,
-      kind: "oauth",
-      onRefresh: async () => {
-        const { refresh: refresh2 } = await Promise.resolve().then(() => (init_oauth(), exports_oauth));
-        const cur = readConfig2().oauth;
-        if (!cur)
-          return null;
-        const next = await refresh2(cur);
-        return next.accessToken;
-      }
-    };
-  }
-  if (cfg.token)
-    return { host, token: cfg.token, kind: "api_key" };
-  console.error(`reddit-cli has no credentials. Either:
-  reddit login             # Clerk OAuth (browser)
-  reddit config set-token <api-key>
-or export REDDIT_API_KEY.`);
-  process.exit(2);
-}
-
 // cli/cli.ts
+init_config();
 var fmtOpt = (program2) => program2.option("--json", "emit raw JSON").option("--ndjson", "one JSON object per line").option("--table", "human-readable table (default)");
 function pickFmt(o) {
   if (o.json)
@@ -2511,31 +2325,31 @@ program2.name("reddit").description("Reddit CLI via reddit-api").version("0.3.0"
   const cfg = program2.command("config").description("manage host/token");
   cfg.command("set-host <url>").action((url) => {
     updateConfig({ host: url });
-    console.log(`host \u2192 ${url}`);
+    console.log(`host → ${url}`);
   });
   cfg.command("set-token <token>").action((token) => {
     updateConfig({ token });
     console.log("token saved");
   });
   cfg.command("show").action(() => {
-    const c = readConfig2();
+    const c = readConfig();
     console.log(JSON.stringify({
       host: c.host,
       token: c.token ? "***" : undefined,
       oauth: c.oauth ? { issuer: c.oauth.issuer, clientId: c.oauth.clientId, expiresAt: new Date(c.oauth.expiresAt).toISOString() } : undefined,
-      configPath: CONFIG_PATH2
+      configPath: CONFIG_PATH
     }, null, 2));
   });
 }
 {
   program2.command("login").description("Clerk OAuth login (PKCE, loopback)").option("--issuer <url>", "Clerk issuer URL (override)").option("--client-id <id>", "OAuth client_id (override)").option("--port <n>", "loopback port", "53682").action(async (o) => {
-    const { login: login3 } = await Promise.resolve().then(() => (init_oauth2(), exports_oauth2));
-    const state = await login3({ issuer: o.issuer, clientId: o.clientId, port: parseInt(o.port, 10) });
+    const { login: login2 } = await Promise.resolve().then(() => (init_oauth(), exports_oauth));
+    const state = await login2({ issuer: o.issuer, clientId: o.clientId, port: parseInt(o.port, 10) });
     console.log(`logged in via ${state.issuer}; token expires ${new Date(state.expiresAt).toISOString()}`);
   });
   program2.command("logout").description("forget OAuth tokens").action(async () => {
-    const { logout: logout3 } = await Promise.resolve().then(() => (init_oauth2(), exports_oauth2));
-    logout3();
+    const { logout: logout2 } = await Promise.resolve().then(() => (init_oauth(), exports_oauth));
+    logout2();
     console.log("logged out");
   });
 }
@@ -2605,7 +2419,7 @@ for (const sort of ["top", "controversial"]) {
       const p = postListing.data.children[0]?.data;
       if (p)
         process.stdout.write(`# ${p.title}
-  r/${p.subreddit} \xB7 u/${p.author} \xB7 ${p.score} \xB7 ${p.num_comments}c \xB7 ${p.permalink}
+  r/${p.subreddit} · u/${p.author} · ${p.score} · ${p.num_comments}c · ${p.permalink}
 
 `);
       emitComments(commentListing.data.children, fmt);

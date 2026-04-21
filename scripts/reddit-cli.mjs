@@ -2114,6 +2114,9 @@ var {
   Help
 } = import__.default;
 
+// cli/cli.ts
+import * as fs from "node:fs";
+
 // cli/client.ts
 function qs(params) {
   const usp = new URLSearchParams;
@@ -2226,6 +2229,25 @@ async function searchSubs(c, q, opts = {}) {
 async function me(c) {
   return call(c, "/me");
 }
+async function bulk(c, items) {
+  const res = await rawFetch(c, "/bulk", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ items })
+  });
+  if (res.status === 202) {
+    const submitted = await res.json();
+    return pollJob(c, submitted);
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`API ${res.status}: ${text.slice(0, 300)}`);
+  }
+  return await res.json();
+}
+async function job(c, id) {
+  return call(c, `/jobs/${encodeURIComponent(id)}`);
+}
 
 // cli/format.ts
 function postRow(p) {
@@ -2306,6 +2328,47 @@ function pickFmt(o) {
     return "ndjson";
   return "table";
 }
+function emitGeneric(obj, fmt, rowFn) {
+  if (fmt === "json") {
+    process.stdout.write(JSON.stringify(obj, null, 2) + `
+`);
+    return;
+  }
+  if (fmt === "ndjson") {
+    if (Array.isArray(obj))
+      for (const x of obj)
+        process.stdout.write(JSON.stringify(x) + `
+`);
+    else
+      process.stdout.write(JSON.stringify(obj) + `
+`);
+    return;
+  }
+  if (rowFn && Array.isArray(obj)) {
+    for (const x of obj)
+      process.stdout.write(rowFn(x));
+    return;
+  }
+  if (rowFn) {
+    process.stdout.write(rowFn(obj));
+    return;
+  }
+  process.stdout.write(JSON.stringify(obj, null, 2) + `
+`);
+}
+function subRow(s) {
+  const subs = String(s.subscribers ?? 0).padStart(9);
+  const desc = (s.public_description ?? "").replace(/\s+/g, " ").slice(0, 80);
+  return `${subs} | r/${s.display_name ?? "?"} | ${desc}
+`;
+}
+function userRow(u) {
+  const lk = String(u.link_karma ?? 0).padStart(7);
+  const ck = String(u.comment_karma ?? 0).padStart(7);
+  const age = u.created_utc ? new Date(u.created_utc * 1000).toISOString().slice(0, 10) : "?";
+  return `u/${u.name ?? "?"} | link:${lk} comment:${ck} | since ${age}
+`;
+}
 async function* paginate(c, sub, sort, opts) {
   const pageLimit = Math.min(opts.limit ?? 100, 100);
   const maxPages = opts.pages ?? 1;
@@ -2342,7 +2405,7 @@ program2.name("reddit").description("Reddit CLI via reddit-api").version("0.3.0"
   });
 }
 {
-  program2.command("login").description("Clerk OAuth login (PKCE, loopback)").option("--issuer <url>", "Clerk issuer URL (override)").option("--client-id <id>", "OAuth client_id (override)").option("--port <n>", "loopback port", "53682").action(async (o) => {
+  program2.command("login").description("OAuth login (PKCE, loopback)").option("--issuer <url>", "issuer URL (override)").option("--client-id <id>", "OAuth client_id (override)").option("--port <n>", "loopback port", "53682").action(async (o) => {
     const { login: login2 } = await Promise.resolve().then(() => (init_oauth(), exports_oauth));
     const state = await login2({ issuer: o.issuer, clientId: o.clientId, port: parseInt(o.port, 10) });
     console.log(`logged in via ${state.issuer}; token expires ${new Date(state.expiresAt).toISOString()}`);
@@ -2393,10 +2456,11 @@ for (const sort of ["top", "controversial"]) {
   });
 }
 {
-  const cmd = program2.command("frontpage").description("logged-out frontpage (hot)");
-  fmtOpt(cmd).option("-l, --limit <n>", "limit", "25").action(async (o) => {
+  const cmd = program2.command("frontpage [sort]").description("logged-out frontpage (hot|new|rising|top|controversial)");
+  fmtOpt(cmd).option("-l, --limit <n>", "limit", "25").option("-t, --t <w>", "hour|day|week|month|year|all (top/controversial)").action(async (sort, o) => {
     const c = resolveClient();
-    const l = await listing(c, "", "hot", { limit: parseInt(o.limit, 10) });
+    const s = sort ?? "hot";
+    const l = await listing(c, "", s, { limit: parseInt(o.limit, 10), t: o.t });
     emitPosts(l, pickFmt(o));
   });
 }
@@ -2444,47 +2508,92 @@ for (const sort of ["top", "controversial"]) {
 }
 {
   const about = program2.command("about").description("about sub/user");
-  about.command("sub <name>").action(async (name) => {
+  const sub = about.command("sub <name>");
+  fmtOpt(sub).action(async (name, o) => {
     const c = resolveClient();
-    console.log(JSON.stringify((await aboutSub(c, name)).data, null, 2));
+    const r = await aboutSub(c, name);
+    emitGeneric(r.data, pickFmt(o), (x) => subRow(x));
   });
-  about.command("user <name>").action(async (name) => {
+  const user = about.command("user <name>");
+  fmtOpt(user).action(async (name, o) => {
     const c = resolveClient();
-    console.log(JSON.stringify((await aboutUser(c, name)).data, null, 2));
+    const r = await aboutUser(c, name);
+    emitGeneric(r.data, pickFmt(o), (x) => userRow(x));
   });
 }
 {
   const user = program2.command("user").description("user submissions/comments");
-  user.command("submitted <name>").option("-l, --limit <n>", "limit", "25").option("-s, --sort <s>", "new|hot|top", "new").action(async (name, o) => {
+  const sub = user.command("submitted <name>");
+  fmtOpt(sub).option("-l, --limit <n>", "limit", "25").option("-s, --sort <s>", "new|hot|top|controversial", "new").action(async (name, o) => {
     const c = resolveClient();
-    console.log(JSON.stringify(await userPosts(c, name, "submitted", { limit: parseInt(o.limit, 10), sort: o.sort }), null, 2));
+    const r = await userPosts(c, name, "submitted", { limit: parseInt(o.limit, 10), sort: o.sort });
+    emitGeneric(r, pickFmt(o));
   });
-  user.command("comments <name>").option("-l, --limit <n>", "limit", "25").option("-s, --sort <s>", "new|hot|top", "new").action(async (name, o) => {
+  const com = user.command("comments <name>");
+  fmtOpt(com).option("-l, --limit <n>", "limit", "25").option("-s, --sort <s>", "new|hot|top|controversial", "new").action(async (name, o) => {
     const c = resolveClient();
-    console.log(JSON.stringify(await userPosts(c, name, "comments", { limit: parseInt(o.limit, 10), sort: o.sort }), null, 2));
+    const r = await userPosts(c, name, "comments", { limit: parseInt(o.limit, 10), sort: o.sort });
+    emitGeneric(r, pickFmt(o));
   });
 }
 {
   const subs = program2.command("subs").description("subreddit discovery");
-  subs.command("popular").option("-l, --limit <n>", "limit", "25").action(async (o) => {
-    const c = resolveClient();
-    const r = await subreddits(c, "popular", { limit: parseInt(o.limit, 10) });
-    console.log(JSON.stringify(r.data.children.map((c2) => c2.data), null, 2));
-  });
-  subs.command("new").option("-l, --limit <n>", "limit", "25").action(async (o) => {
-    const c = resolveClient();
-    const r = await subreddits(c, "new", { limit: parseInt(o.limit, 10) });
-    console.log(JSON.stringify(r.data.children.map((c2) => c2.data), null, 2));
-  });
-  subs.command("search <q>").option("-l, --limit <n>", "limit", "25").action(async (q, o) => {
+  for (const kind of ["popular", "new", "default", "premium"]) {
+    const sub = subs.command(kind);
+    fmtOpt(sub).option("-l, --limit <n>", "limit", "25").action(async (o) => {
+      const c = resolveClient();
+      const r = await subreddits(c, kind, { limit: parseInt(o.limit, 10) });
+      emitGeneric(r.data.children.map((c2) => c2.data), pickFmt(o), (x) => subRow(x));
+    });
+  }
+  const srch = subs.command("search <q>");
+  fmtOpt(srch).option("-l, --limit <n>", "limit", "25").action(async (q, o) => {
     const c = resolveClient();
     const r = await searchSubs(c, q, { limit: parseInt(o.limit, 10) });
-    console.log(JSON.stringify(r.data.children.map((c2) => c2.data), null, 2));
+    emitGeneric(r.data.children.map((c2) => c2.data), pickFmt(o), (x) => subRow(x));
   });
 }
 {
-  program2.command("me").description("account + credit balance").action(async () => {
-    console.log(JSON.stringify(await me(resolveClient()), null, 2));
+  const cmd = program2.command("bulk").description("batch up to 25 ops (JSON array on stdin or --file)");
+  fmtOpt(cmd).option("-f, --file <path>", "read items from file instead of stdin").action(async (o) => {
+    const raw = o.file ? fs.readFileSync(o.file, "utf8") : await new Promise((resolve, reject) => {
+      let buf = "";
+      process.stdin.setEncoding("utf8");
+      process.stdin.on("data", (d) => {
+        buf += d;
+      });
+      process.stdin.on("end", () => resolve(buf));
+      process.stdin.on("error", reject);
+    });
+    const parsed = JSON.parse(raw);
+    const items = Array.isArray(parsed) ? parsed : parsed.items;
+    if (!Array.isArray(items))
+      throw new Error("bulk input must be a JSON array or { items: [...] }");
+    const c = resolveClient();
+    const r = await bulk(c, items);
+    emitGeneric(r, pickFmt(o));
+  });
+}
+{
+  const cmd = program2.command("job <id>").description("poll a bulk/expand-more job by id");
+  fmtOpt(cmd).action(async (id, o) => {
+    const c = resolveClient();
+    const r = await job(c, id);
+    emitGeneric(r, pickFmt(o));
+  });
+}
+{
+  const cmd = program2.command("me").description("account + credit balance");
+  fmtOpt(cmd).action(async (o) => {
+    const r = await me(resolveClient());
+    const fmt = pickFmt(o);
+    if (fmt === "json" || fmt === "ndjson")
+      process.stdout.write(JSON.stringify(r) + `
+`);
+    else
+      process.stdout.write(`user: ${r.user_id}
+credits: ${r.credits}
+`);
   });
 }
 program2.parseAsync(process.argv).catch((e) => {

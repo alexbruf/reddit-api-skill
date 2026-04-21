@@ -18,8 +18,8 @@ node "${CLAUDE_SKILL_DIR}/scripts/reddit-cli.mjs" config show
 
 If neither `oauth` nor `token` is present, ask the user to run **one** of:
 
-- `node "${CLAUDE_SKILL_DIR}/scripts/reddit-cli.mjs" login` — Clerk OAuth (opens browser, PKCE)
-- `node "${CLAUDE_SKILL_DIR}/scripts/reddit-cli.mjs" config set-token ak_...` — paste a Clerk API key
+- `node "${CLAUDE_SKILL_DIR}/scripts/reddit-cli.mjs" login` — OAuth (opens browser, PKCE)
+- `node "${CLAUDE_SKILL_DIR}/scripts/reddit-cli.mjs" config set-token ak_...` — paste an API key
 
 Default API host is `https://reddit.viewengine.ai`. Override with `config set-host` if needed (e.g. to hit staging).
 
@@ -29,12 +29,14 @@ All commands accept `--json` or `--ndjson` for machine-readable output; the defa
 
 - `hot <sub>` / `new <sub>` / `rising <sub>` — listing; flags `-l <limit>` `-p <pages>` `--after <cursor>`
 - `top <sub>` / `controversial <sub>` — same, plus `-t hour|day|week|month|year|all`
-- `frontpage` — logged-out frontpage
+- `frontpage [sort]` — logged-out frontpage (default `hot`; also `new|rising|top|controversial`)
 - `post <id>` — post + comments; `-s confidence|top|new|…`, `--expand-more` resolves `more` stubs (auto-polls the async job)
 - `search <query>` — `--sub`, `-s relevance|new|hot|top|comments`, `--type link|sr|user`, `-t`
 - `about sub <name>` / `about user <name>`
-- `user submitted <name>` / `user comments <name>`
-- `subs popular` / `subs new` / `subs search <q>`
+- `user submitted <name>` / `user comments <name>` — `-s new|hot|top|controversial`
+- `subs popular` / `subs new` / `subs default` / `subs premium` / `subs search <q>`
+- `bulk -f <file>` — batch up to 25 ops in one call (JSON array; stdin also accepted). Auto-polls async jobs.
+- `job <id>` — poll a bulk/expand-more job manually by id
 - `me` — credit balance
 
 Run any command with `--help` for its flags.
